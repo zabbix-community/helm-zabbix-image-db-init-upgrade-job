@@ -1,8 +1,9 @@
 name: Docker Build and Push
 
 # Each run publishes the tags <major version>-<timestamp> of all the major versions of the matrix, with the same
-# timestamp. After a run, update zabbixServer.zabbixServerHA.dbCreateUpgradeJob.image.tagSuffix in the Helm chart.
-# See the "Release process" section of README.md.
+# timestamp, then creates the git tag and the GitHub release <timestamp>. After a run, update
+# zabbixServer.zabbixServerHA.dbCreateUpgradeJob.image.tagSuffix in the Helm chart. See the "Release process" section of
+# README.md. Add "[skip ci]" to the message of a commit pushed to main to not publish images nor a release.
 on:
   push:
     branches:
@@ -15,22 +16,53 @@ on:
       - '.github/PULL_REQUEST_TEMPLATE.md'
       - '.github/CODEOWNERS'
   workflow_dispatch:
+    inputs:
+      build_timestamp:
+        description: 'Timestamp of the tags and of the release (YYYYMMDDHHMMSS, UTC). Empty: the current time'
+        required: false
+        default: ''
 
 env:
   IMAGE_NAME: ghcr.io/zabbix-community/zabbix-server-create-upgrade-db
+  # Zabbix major versions. The base image is zabbix/zabbix-server-pgsql:alpine-<major version>-latest.
+  # Never use a pre-release (trunk) image for a published major version: its schema version is different from the one
+  # of the release. The first version is the name of the release (<version>-<timestamp>)
+  MAJOR_VERSIONS: '["8.0", "7.4", "7.2", "7.0", "6.4", "6.0"]'
+
+# Two runs must not publish the same tags nor create the same release
+concurrency:
+  group: docker-build-and-push
+  cancel-in-progress: false
 
 jobs:
   set-timestamp:
     name: Set Global Timestamp
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       build-timestamp: ${{ steps.set-timestamp.outputs.BUILD_TIMESTAMP }}
+      major-versions: ${{ steps.set-timestamp.outputs.MAJOR_VERSIONS }}
     steps:
       - name: Calculate Build Timestamp
         id: set-timestamp
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TIMESTAMP: ${{ inputs.build_timestamp }}
         run: |
-          build_timestamp=$(date -u +%Y%m%d%H%M%S)
-          echo "BUILD_TIMESTAMP=$build_timestamp" >> $GITHUB_OUTPUT
+          build_timestamp="${INPUT_TIMESTAMP:-$(date -u +%Y%m%d%H%M%S)}"
+          if [[ ! $build_timestamp =~ ^[0-9]{14}$ ]]; then
+            echo "::error::invalid timestamp '${build_timestamp}', expected YYYYMMDDHHMMSS"
+            exit 1
+          fi
+          # a release with the same timestamp means its images were already published: don't overwrite them
+          if gh release view "${build_timestamp}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 || \
+             git ls-remote --exit-code --tags "https://github.com/${GITHUB_REPOSITORY}.git" "refs/tags/${build_timestamp}" >/dev/null; then
+            echo "::error::the release or tag ${build_timestamp} already exists"
+            exit 1
+          fi
+          echo "BUILD_TIMESTAMP=${build_timestamp}" >> "$GITHUB_OUTPUT"
+          echo "MAJOR_VERSIONS=${MAJOR_VERSIONS}" >> "$GITHUB_OUTPUT"
 
   build-and-push:
     name: Build and Push Multi-Arch Images
@@ -44,11 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Zabbix major versions. The base image is zabbix/zabbix-server-pgsql:alpine-<major version>-latest.
-        # Use "include" with "tag_prefix" and "base_image" to build from an image without a major release in its tag,
-        # e.g. a digest-pinned pre-release (trunk) image. Never use a pre-release image for a published major version:
-        # its schema version is different from the one of the release
-        major_version: ["6.0", "6.4", "7.0", "7.2", "7.4", "8.0"]
+        major_version: ${{ fromJSON(needs.set-timestamp.outputs.major-versions) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -74,8 +102,48 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             MAJOR_VERSION=${{ matrix.major_version }}
-            BASE_IMAGE=${{ matrix.base_image || format('zabbix/zabbix-server-pgsql:alpine-{0}-latest', matrix.major_version) }}
+            BASE_IMAGE=zabbix/zabbix-server-pgsql:alpine-${{ matrix.major_version }}-latest
           pull: true
           push: true
           tags: |
-            ${{ env.IMAGE_NAME }}:${{ matrix.tag_prefix || matrix.major_version }}-${{ env.BUILD_TIMESTAMP }}
+            ${{ env.IMAGE_NAME }}:${{ matrix.major_version }}-${{ env.BUILD_TIMESTAMP }}
+
+  # Only when the images of all the major versions were published
+  release:
+    name: Create the Git Tag and the GitHub Release
+    needs: [set-timestamp, build-and-push]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      BUILD_TIMESTAMP: ${{ needs.set-timestamp.outputs.build-timestamp }}
+      MAJOR_VERSIONS: ${{ needs.set-timestamp.outputs.major-versions }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Create the release
+        run: |
+          versions=$(jq -r '.[]' <<<"${MAJOR_VERSIONS}")
+          first_version=$(head -n 1 <<<"${versions}")
+          {
+            echo "## Images \`${first_version}-${BUILD_TIMESTAMP}\`"
+            echo
+            echo "Published to \`${IMAGE_NAME}\` for \`linux/amd64\` and \`linux/arm64\`:"
+            echo
+            echo "| Zabbix | Tag |"
+            echo "|---|---|"
+            for version in ${versions}; do
+              echo "| ${version} | \`${version}-${BUILD_TIMESTAMP}\` |"
+            done
+            echo
+            echo "To use these images, set \`zabbixServer.zabbixServerHA.dbCreateUpgradeJob.image.tagSuffix: \"${BUILD_TIMESTAMP}\"\` in the [Zabbix Helm chart](https://github.com/zabbix-community/helm-zabbix)."
+            echo
+          } > release-notes.md
+          # the release creates the git tag on the built commit. --generate-notes appends the changes since the previous
+          # release
+          gh release create "${BUILD_TIMESTAMP}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "${first_version}-${BUILD_TIMESTAMP}" \
+            --notes-file release-notes.md \
+            --generate-notes \
+            --latest

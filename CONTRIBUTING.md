@@ -98,13 +98,20 @@ References:
 
 ## For code maintainers only
 
-There are no releases or git tags in this repository. Each push to the ``main`` branch that changes the image (documentation-only changes are ignored) runs the [docker.build.yml](.github/workflows/docker.build.yml) workflow, which builds the images for ``linux/amd64`` and ``linux/arm64`` and publishes the tags ``<major version>-<timestamp>`` of all the Zabbix major versions of the matrix, with the same timestamp. The workflow can also be started manually (``workflow_dispatch``), e.g. to rebuild the images with the latest base images.
+Each push to the ``main`` branch that changes the image (documentation-only changes are ignored) runs the [docker.build.yml](.github/workflows/docker.build.yml) workflow, which builds the images for ``linux/amd64`` and ``linux/arm64``, publishes the tags ``<major version>-<timestamp>`` of all the Zabbix major versions of the matrix, with the same timestamp, and then creates the git tag and the GitHub release ``<timestamp>``. The release is created only when the images of all the major versions were published.
+
+- To merge a change without publishing images nor a release (e.g. a change of the CI only), add ``[skip ci]`` to the message of the commit (or of the squash commit of the pull request).
+- The workflow can also be started manually (``workflow_dispatch``), e.g. to rebuild the images with the latest base images. The optional ``build_timestamp`` input (``YYYYMMDDHHMMSS``, UTC) sets the timestamp of the tags and of the release; the run fails if a release or tag with that timestamp already exists:
+
+```bash
+gh workflow run docker.build.yml --repo zabbix-community/helm-zabbix-image-db-init-upgrade-job -f build_timestamp=20261221153009
+```
 
 To publish new images:
 
 - Review and merge the pull requests.
-- Wait for the ``Docker Build and Push`` workflow and get the timestamp of the new tags in https://github.com/zabbix-community/helm-zabbix-image-db-init-upgrade-job/pkgs/container/zabbix-server-create-upgrade-db
-- When a new Zabbix major version is released, add it to the ``major_version`` list of the matrix of the workflow. Use the released image, never a pre-release (trunk) image: their schema versions are different.
+- Wait for the ``Docker Build and Push`` workflow and get the timestamp of the new tags in the latest release: https://github.com/zabbix-community/helm-zabbix-image-db-init-upgrade-job/releases
+- When a new Zabbix major version is released, add it to the ``MAJOR_VERSIONS`` list of the workflow (the first one names the release). Use the released image, never a pre-release (trunk) image: their schema versions are different.
 - In the [Helm chart](https://github.com/zabbix-community/helm-zabbix), update ``zabbixServer.zabbixServerHA.dbCreateUpgradeJob.image.tagSuffix`` in ``charts/zabbix/values.yaml`` with the new timestamp, test the chart and release a new version of it. The ``lint`` job of the CI of the chart fails if the tag is not published.
 
 # About Visual Code (VSCode)

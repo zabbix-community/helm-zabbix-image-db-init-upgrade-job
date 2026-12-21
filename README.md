@@ -169,13 +169,14 @@ See the [local tests](docs/local-tests.md), including the test in Kubernetes wit
 
 ## Release process
 
-There are no releases or git tags: each push to ``main`` that changes the image publishes new tags. Publishing is restricted to the maintainers (see [CONTRIBUTING.md](CONTRIBUTING.md#for-code-maintainers-only)).
+Each push to ``main`` that changes the image publishes new image tags and creates the git tag and the GitHub release ``<timestamp>``, which lists the published images. Add ``[skip ci]`` to the commit message to skip both. Publishing is restricted to the maintainers (see [CONTRIBUTING.md](CONTRIBUTING.md#for-code-maintainers-only)).
 
 ```mermaid
 flowchart TD
     A[Merge the pull request into main] --> B["docker.build.yml builds the images<br/>linux/amd64 and linux/arm64"]
     B --> C["publishes &lt;major&gt;-&lt;timestamp&gt; for each major version"]
-    C --> D["update zabbixServer.zabbixServerHA.dbCreateUpgradeJob.image.tagSuffix<br/>in values.yaml of the Helm chart"]
+    C --> R["creates the git tag and the GitHub release &lt;timestamp&gt;"]
+    R --> D["update zabbixServer.zabbixServerHA.dbCreateUpgradeJob.image.tagSuffix<br/>in values.yaml of the Helm chart"]
     D --> E["test the chart (the lint job of its CI checks that the tag exists)"]
     E --> F[release a new version of the Helm chart]
 ```

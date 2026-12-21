@@ -7,15 +7,16 @@
 # Scenarios: fresh-install rerun standalone-aged standalone-timeout auto-without-kubernetes upgrade
 # Variables:
 #   IMAGE               job image to test (default: zabbix-server-create-upgrade-db:8.0-local)
-#   POSTGRES_IMAGE      PostgreSQL image (default: postgres:18)
+#   POSTGRES_IMAGE      PostgreSQL image (default: postgres:18). Zabbix 8.0.0 does not support PostgreSQL 19: zabbix_server
+#                       fails with "unrecognized configuration parameter escape_string_warning"
 #   UPGRADE_FROM_IMAGE  job image of an older Zabbix major version, used by the "upgrade" scenario to create the old
-#                       schema (default: ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.4-20261009150714)
+#                       schema (default: ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.4-20261107172746)
 
 set -euo pipefail
 
 IMAGE="${IMAGE:-zabbix-server-create-upgrade-db:8.0-local}"
 POSTGRES_IMAGE="${POSTGRES_IMAGE:-postgres:18}"
-UPGRADE_FROM_IMAGE="${UPGRADE_FROM_IMAGE:-ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.4-20261009150714}"
+UPGRADE_FROM_IMAGE="${UPGRADE_FROM_IMAGE:-ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.4-20261107172746}"
 DEFAULT_SCENARIOS="fresh-install rerun standalone-aged standalone-timeout auto-without-kubernetes"
 
 NAME="zbx-db-job-test-$$"
