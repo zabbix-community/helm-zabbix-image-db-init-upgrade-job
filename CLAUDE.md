@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository overview
 
-This repo builds the image `ghcr.io/zabbix-community/zabbix-server-create-upgrade-db`, the database initialization/upgrade job of the Zabbix Helm chart (`zabbix-community/helm-zabbix`, `charts/zabbix/templates/job-create-upgrade-db.yaml`) when `zabbixServer.zabbixServerHA.enabled=true`. Zabbix Server refuses to create/upgrade the schema in HA mode, so the chart runs this image as a `pre-install,pre-upgrade` hook (Argo CD: `PreSync`) before the Zabbix Server pods. There is no release/tag process: each push to `main` publishes `<major>-<timestamp>` tags.
+This repo builds the image `ghcr.io/zabbix-community/zabbix-server-create-upgrade-db`, the database initialization/upgrade job of the Zabbix Helm chart (`zabbix-community/helm-zabbix`, `charts/zabbix/templates/job-create-upgrade-db.yaml`) when `zabbixServer.zabbixServerHA.enabled=true`. Zabbix Server refuses to create/upgrade the schema in HA mode, so the chart runs this image as a `pre-install,pre-upgrade` hook (Argo CD: `PreSync`) before the Zabbix Server pods. Each push to `main` (without `[skip ci]` in the commit message) publishes `<major>-<timestamp>` tags and then creates the git tag and GitHub release `<timestamp>` (`.github/workflows/docker.build.yml`, job `release`). `workflow_dispatch` accepts an optional `build_timestamp`; the run fails if that release/tag already exists. The major versions of the build matrix live in the `MAJOR_VERSIONS` env of that workflow.
 
 ## Common commands
 

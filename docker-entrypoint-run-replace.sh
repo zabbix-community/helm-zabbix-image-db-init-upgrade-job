@@ -90,9 +90,19 @@ no_server_pods() {
     fi
 }
 
+# Succeeds when $1 is a number. A failed query returns an empty string, which "[[ ... -ne 0 ]]" takes as 0: the job
+# would believe that no Zabbix Server is running
+is_count() {
+    if [[ ! $1 =~ ^[0-9]+$ ]]; then
+        log "**** could not count the zabbix_server instances in the ha_node table (got '${1}'), trying again"
+        return 1
+    fi
+}
+
 no_active_nodes() {
     local active
     active=$(count_active_nodes 10 "${1:-}")
+    is_count "${active}" || return 1
     if [[ $active -ne 0 ]]; then
         log "**** ${active} zabbix_server instances seen in the ha_node table within the last 10 seconds"
         return 1
@@ -102,6 +112,7 @@ no_active_nodes() {
 no_active_standalone_nodes() {
     local active
     active=$(count_active_nodes 60 "AND status=3 AND name=''")
+    is_count "${active}" || return 1
     if [[ $active -ne 0 ]]; then
         log "**** ${active} standalone (non-HA) zabbix_server instances seen in the ha_node table within the last 60 seconds"
         return 1
@@ -142,28 +153,44 @@ image_schema_version() {
 # Starts zabbix_server, which upgrades the schema, and stops it as soon as it went past the upgrade. There is no
 # controlled way in the zabbix_server binary (yet) to only upgrade the schema and exit:
 # https://support.zabbix.com/browse/ZBXNEXT-9453
+# Bounded by JOB_WAIT_TIMEOUT: zabbix_server can wait forever, e.g. reconnecting to an unreachable database
 upgrade_schema() {
     local pipe="/tmp/zabbix_output_pipe"
-    local schema_upgraded=false
+    local result="exited" line rc start
     rm -f "$pipe"
     mkfifo "$pipe"
     /usr/sbin/zabbix_server --foreground -c /etc/zabbix/zabbix_server.conf > "$pipe" 2>&1 &
     local zabbix_pid=$!
-    while IFS= read -r line; do
-        echo "$line"
-        if [[ $line == *"starting HA manager"* ]]; then
-            log "found 'starting HA manager', stopping zabbix_server"
-            schema_upgraded=true
-            kill "$zabbix_pid" 2>/dev/null || true
+    start=$(date +%s)
+    while true; do
+        rc=0
+        IFS= read -r -t 5 line || rc=$?
+        if (( rc == 0 )); then
+            echo "$line"
+            if [[ $line == *"starting HA manager"* ]]; then
+                log "found 'starting HA manager', stopping zabbix_server"
+                result="upgraded"
+                break
+            fi
+        elif (( rc <= 128 )); then
+            # end of the output: zabbix_server exited
+            break
+        fi
+        # rc > 128: no output within 5 seconds
+        if (( $(date +%s) - start >= JOB_WAIT_TIMEOUT )); then
+            result="timeout"
             break
         fi
     done < "$pipe"
+    kill "$zabbix_pid" 2>/dev/null || true
     wait "$zabbix_pid" 2>/dev/null || true
     rm -f "$pipe"
 
-    if [[ $schema_upgraded != true ]]; then
-        fatal "zabbix_server exited before reaching 'starting HA manager', the database upgrade did not complete"
-    fi
+    case "${result}" in
+        upgraded) ;;
+        timeout) fatal "timeout of ${JOB_WAIT_TIMEOUT}s (JOB_WAIT_TIMEOUT) waiting for zabbix_server to upgrade the database" ;;
+        *) fatal "zabbix_server exited before reaching 'starting HA manager', the database upgrade did not complete" ;;
+    esac
 }
 
 # Removes the rows of standalone (non-HA) Zabbix Server nodes. Zabbix Server in HA mode refuses to start while a

@@ -66,7 +66,7 @@ Creates the schema with the published image of an older major version (``UPGRADE
 
 ```bash
 make test-upgrade
-make test-upgrade UPGRADE_FROM_IMAGE=ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.0-20261009150714
+make test-upgrade UPGRADE_FROM_IMAGE=ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.0-20261107172746
 ```
 
 # Tests in Kubernetes with the Helm chart

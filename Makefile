@@ -22,7 +22,7 @@ IMAGE_NAME?=zabbix-server-create-upgrade-db
 IMAGE_TAG?=$(MAJOR_VERSION)-local
 IMAGE=$(IMAGE_NAME):$(IMAGE_TAG)
 # Job image of an older Zabbix major version, used by test-upgrade to create the old schema
-UPGRADE_FROM_IMAGE?=ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.4-20261009150714
+UPGRADE_FROM_IMAGE?=ghcr.io/zabbix-community/zabbix-server-create-upgrade-db:7.4-20261107172746
 # Scenarios of tests/docker-test.sh run by the test target. Empty means the default scenarios
 TEST_SCENARIOS?=
 # kind cluster used by kind-load. The Makefile of the Helm chart creates it with "make kind-create"
